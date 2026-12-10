@@ -1,10 +1,5 @@
 # Download with yt-dlp (Firefox Extension & Local Bridge)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
-[![Browser Support](https://img.shields.io/badge/Browser-Firefox%20%7C%20Zen%20%7C%20LibreWolf%20%7C%20Floorp%20%7C%20Waterfox-FF7139?style=flat-square&logo=firefox-browser&logoColor=white)](https://mozilla.org)
-[![OS Support](https://img.shields.io/badge/OS-Linux%20%7C%20Windows-blue?style=flat-square)](https://github.com/PlasmaDrifter/yt-dlp-firefox-extension)
-[![yt-dlp](https://img.shields.io/badge/CLI-yt--dlp-red?style=flat-square&logo=youtube&logoColor=white)](https://github.com/yt-dlp/yt-dlp)
-
 A lightweight Firefox / Gecko WebExtension and local bridge server that enables seamless one-click video and audio downloading directly from your browser using **[yt-dlp](https://github.com/yt-dlp/yt-dlp)**.
 
 ### Extension Popup
