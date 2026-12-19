@@ -125,7 +125,7 @@ summary:focus-visible {
   to { transform: rotate(360deg); }
 }
 
-/* Native <details> Accordions (Status Card & Tips Section) */
+/* Native <details> Accordions (Status Card, Preferences & Tips Section) */
 .status-card,
 .tips-section {
   background: var(--card-bg);
@@ -556,9 +556,14 @@ details[open] > summary .chevron-icon {
   border: 1px solid var(--card-border);
   border-radius: 10px;
   padding: 12px 14px;
+  transition: border-color 0.2s ease;
+}
+
+.settings-body {
   display: flex;
   flex-direction: column;
   gap: 11px;
+  margin-top: 11px;
 }
 
 .settings-title {
@@ -574,6 +579,25 @@ details[open] > summary .chevron-icon {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+}
+
+.setting-row-stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.args-input {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.args-input[aria-invalid="true"] {
+  border-color: var(--accent-red);
+}
+
+.form-error.form-note {
+  color: var(--text-muted);
 }
 
 .setting-info {

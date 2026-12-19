@@ -24,12 +24,29 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnDownloadTab = document.getElementById('btn-download-tab');
   const urlErrorEl = document.getElementById('url-error');
 
+  // Focus the URL field as soon as the popup opens so a URL can be pasted and
+  // submitted with Enter. Firefox can ignore focus() before the popup panel is
+  // shown, so retry once on the next tick unless the user has moved focus.
+  let focusRetryTimer = null;
+  if (inputUrl) {
+    inputUrl.focus();
+    focusRetryTimer = setTimeout(() => {
+      focusRetryTimer = null;
+      if (document.activeElement === document.body || !document.activeElement) {
+        inputUrl.focus();
+      }
+    }, 50);
+  }
+
+  const settingsCard = document.getElementById('settings-card');
   const toggleOverlay = document.getElementById('toggle-overlay');
   const selectOverlayTimer = document.getElementById('select-overlay-timer');
   const selectPopupTimer = document.getElementById('select-popup-timer');
   const toggleContextSubmenu = document.getElementById('toggle-context-submenu');
   const toggleBrowserNotify = document.getElementById('toggle-browser-notify');
   const toggleSystemNotify = document.getElementById('toggle-system-notify');
+  const inputExtraArgs = document.getElementById('input-extra-args');
+  const extraArgsErrorEl = document.getElementById('extra-args-error');
 
   const downloadsCard = document.getElementById('downloads-card');
   const downloadsList = document.getElementById('downloads-list');
@@ -41,6 +58,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   let popupRetentionSeconds = 15;
   let urlFieldTouched = false;
+  let lastSavedPreferencesOpen = true;
   const cardRefsById = new Map();
 
   // Populate extension version dynamically from manifest
@@ -85,6 +103,66 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  // kind: 'error' (red, marks the field invalid), 'note' (muted), or '' to clear.
+  function setExtraArgsMessage(kind, msg) {
+    if (!inputExtraArgs || !extraArgsErrorEl) return;
+    extraArgsErrorEl.textContent = msg || '';
+    extraArgsErrorEl.hidden = !kind;
+    extraArgsErrorEl.classList.toggle('form-note', kind === 'note');
+    if (kind === 'error') inputExtraArgs.setAttribute('aria-invalid', 'true');
+    else inputExtraArgs.removeAttribute('aria-invalid');
+  }
+
+  // Quoting is checked locally on every keystroke. Which options are allowed
+  // is decided by the bridge, so it is asked shortly after typing stops; the
+  // answer comes from the same allowlist that /download enforces.
+  const EXTRA_ARGS_CHECK_DELAY_MS = 200;
+  let extraArgsCheckTimer = null;
+  let extraArgsCheckSeq = 0;
+
+  function checkExtraArgs(rawArgs) {
+    if (!inputExtraArgs) return;
+    clearTimeout(extraArgsCheckTimer);
+    const seq = ++extraArgsCheckSeq;
+
+    const parsed = splitYtdlpArgs(rawArgs);
+    if (!parsed.ok) {
+      setExtraArgsMessage('error', parsed.error);
+      return;
+    }
+    if (parsed.args.length === 0) {
+      setExtraArgsMessage('', '');
+      return;
+    }
+
+    extraArgsCheckTimer = setTimeout(async () => {
+      let result;
+      try {
+        const res = await fetch(`${BRIDGE_BASE}/validate-args`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ extra_args: parsed.args }),
+          signal: AbortSignal.timeout(2000),
+        });
+        if (res.status === 404) {
+          result = {
+            kind: 'error',
+            msg: 'Your bridge is too old to use extra arguments. Reinstall it to update.',
+          };
+        } else {
+          const data = await res.json().catch(() => ({}));
+          if (data && data.ok === true) result = { kind: '', msg: '' };
+          else if (data && data.error) result = { kind: 'error', msg: data.error };
+          else result = { kind: 'note', msg: `Couldn't check arguments (bridge returned HTTP ${res.status}).` };
+        }
+      } catch {
+        result = { kind: 'note', msg: "Couldn't check arguments: bridge is not running." };
+      }
+      // Ignore answers to older input if the user has typed since.
+      if (seq === extraArgsCheckSeq) setExtraArgsMessage(result.kind, result.msg);
+    }, EXTRA_ARGS_CHECK_DELAY_MS);
+  }
+
   // Load preferences
   if (browserApi && browserApi.storage && browserApi.storage.local) {
     try {
@@ -95,7 +173,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         showContextSubmenu: false,
         notifyBrowser: true,
         notifySystem: false,
+        preferencesOpen: true,
+        ytdlpExtraArgs: '',
       });
+      if (settingsCard) {
+        lastSavedPreferencesOpen = items.preferencesOpen !== false;
+        settingsCard.open = lastSavedPreferencesOpen;
+      }
+      if (inputExtraArgs) {
+        inputExtraArgs.value = typeof items.ytdlpExtraArgs === 'string' ? items.ytdlpExtraArgs : '';
+        checkExtraArgs(inputExtraArgs.value);
+      }
       if (toggleOverlay) {
         toggleOverlay.checked = items.enableOverlay !== false;
         syncSwitchAria(toggleOverlay);
@@ -126,6 +214,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       console.warn('Could not load preferences:', err);
     }
 
+    if (settingsCard) {
+      // Remember whether Preferences was left open or collapsed without
+      // rewriting the initial value when open=false triggers an async toggle.
+      settingsCard.addEventListener('toggle', () => {
+        if (settingsCard.open === lastSavedPreferencesOpen) return;
+        lastSavedPreferencesOpen = settingsCard.open;
+        browserApi.storage.local.set({ preferencesOpen: settingsCard.open });
+      });
+    }
     if (toggleOverlay) {
       toggleOverlay.addEventListener('change', () => {
         syncSwitchAria(toggleOverlay);
@@ -160,6 +257,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       toggleSystemNotify.addEventListener('change', () => {
         syncSwitchAria(toggleSystemNotify);
         browserApi.storage.local.set({ notifySystem: toggleSystemNotify.checked });
+      });
+    }
+    if (inputExtraArgs) {
+      // Save on every keystroke: the popup can close without firing blur/change.
+      inputExtraArgs.addEventListener('input', () => {
+        checkExtraArgs(inputExtraArgs.value);
+        browserApi.storage.local.set({ ytdlpExtraArgs: inputExtraArgs.value });
       });
     }
   }
@@ -673,5 +777,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   checkServerHealth({ showSpinner: true });
   fetchAndRenderDownloads();
   const pollInterval = setInterval(fetchAndRenderDownloads, 1000);
-  window.addEventListener('pagehide', () => clearInterval(pollInterval));
+  window.addEventListener('pagehide', () => {
+    clearInterval(pollInterval);
+    if (focusRetryTimer !== null) {
+      clearTimeout(focusRetryTimer);
+      focusRetryTimer = null;
+    }
+  });
 });

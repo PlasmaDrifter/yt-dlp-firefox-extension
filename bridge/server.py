@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-BRIDGE_VERSION = "1.1.1"
+BRIDGE_VERSION = "1.1.2"
 PORT = int(os.environ.get("YTDLP_BRIDGE_PORT", "16800"))
 HOST = "127.0.0.1"
 MAX_BODY_BYTES = 64 * 1024
@@ -33,6 +33,111 @@ MODE_FLAGS: dict[str, list[str]] = {
     "single": ["--no-playlist"],
     "playlist": ["--yes-playlist"],
 }
+
+# User-supplied extra yt-dlp arguments are matched against this allowlist.
+# Any extension or local process can reach the bridge, so options that run
+# commands or write to arbitrary paths (--exec, -o, --paths, --config-locations,
+# --downloader, --batch-file, --cookies, plugins, etc.) are deliberately absent.
+# Each entry maps an exact option spelling to None (flag, takes no value) or a
+# regex its single value must fully match.
+_ANY_VALUE_RE = re.compile(r"[^\x00-\x1f\x7f-][^\x00-\x1f\x7f]{0,255}")
+_MEDIA_FORMAT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9>/_-]{0,63}")
+_SPONSORBLOCK_RE = re.compile(r"[a-z_,-]{1,128}")
+EXTRA_ARG_OPTIONS: dict[str, re.Pattern[str] | None] = {
+    # Authentication
+    "--cookies-from-browser": re.compile(
+        r"(?:brave|chrome|chromium|edge|firefox|opera|safari|vivaldi|whale)"
+        r"(?:\+[A-Za-z0-9_]{1,32})?(?::[^\x00-\x1f\x7f]{0,200})?",
+        re.IGNORECASE,
+    ),
+    # Format selection
+    "-f": _ANY_VALUE_RE,
+    "--format": _ANY_VALUE_RE,
+    "-S": _ANY_VALUE_RE,
+    "--format-sort": _ANY_VALUE_RE,
+    "--merge-output-format": _MEDIA_FORMAT_RE,
+    "--remux-video": _MEDIA_FORMAT_RE,
+    "--recode-video": _MEDIA_FORMAT_RE,
+    "--prefer-free-formats": None,
+    # Audio
+    "--audio-format": _MEDIA_FORMAT_RE,
+    "--audio-quality": re.compile(r"\d{1,2}|\d{1,4}[Kk]"),
+    "-k": None,
+    "--keep-video": None,
+    # Subtitles and embedding
+    "--write-subs": None,
+    "--write-auto-subs": None,
+    "--sub-langs": re.compile(r"[A-Za-z0-9_,.*+?^$|()-]{1,128}"),
+    "--sub-format": re.compile(r"[A-Za-z0-9/]{1,64}"),
+    "--embed-subs": None,
+    "--embed-thumbnail": None,
+    "--embed-metadata": None,
+    "--embed-chapters": None,
+    # SponsorBlock
+    "--sponsorblock-remove": _SPONSORBLOCK_RE,
+    "--sponsorblock-mark": _SPONSORBLOCK_RE,
+    # Network and behaviour
+    "-r": re.compile(r"\d{1,9}(?:\.\d{1,3})?[KMGkmg]?"),
+    "--limit-rate": re.compile(r"\d{1,9}(?:\.\d{1,3})?[KMGkmg]?"),
+    "-N": re.compile(r"\d{1,2}"),
+    "--concurrent-fragments": re.compile(r"\d{1,2}"),
+    "-R": re.compile(r"\d{1,4}|infinite"),
+    "--retries": re.compile(r"\d{1,4}|infinite"),
+    "--live-from-start": None,
+    "--no-mtime": None,
+    "--restrict-filenames": None,
+}
+MAX_EXTRA_ARGS = 40
+
+
+def validate_extra_args(raw: Any) -> tuple[list[str] | None, str]:
+    """Validate user-supplied yt-dlp arguments against EXTRA_ARG_OPTIONS.
+
+    Returns (args, "") on success, or (None, error message) on rejection.
+    Long options may be written as --opt=value; values are never accepted for flags.
+    """
+    if raw is None:
+        return [], ""
+    if not isinstance(raw, list) or not all(isinstance(tok, str) for tok in raw):
+        return None, "extra_args must be a list of strings"
+    if len(raw) > MAX_EXTRA_ARGS:
+        return None, f"Too many extra arguments (max {MAX_EXTRA_ARGS})"
+
+    result: list[str] = []
+    i = 0
+    while i < len(raw):
+        token = raw[i]
+        i += 1
+        if not token:
+            continue
+        option, inline_value = token, None
+        if token.startswith("--") and "=" in token:
+            option, inline_value = token.split("=", 1)
+
+        if option not in EXTRA_ARG_OPTIONS:
+            if not option.startswith("-"):
+                return None, f"Unexpected value '{token[:60]}' (only options are allowed)"
+            return None, f"yt-dlp option not allowed: {option[:60]}"
+
+        value_re = EXTRA_ARG_OPTIONS[option]
+        if value_re is None:
+            if inline_value is not None:
+                return None, f"{option} does not take a value"
+            result.append(option)
+            continue
+
+        if inline_value is not None:
+            value = inline_value
+        elif i < len(raw):
+            value = raw[i]
+            i += 1
+        else:
+            return None, f"{option} requires a value"
+        if not value_re.fullmatch(value):
+            return None, f"Invalid value for {option}: '{value[:60]}'"
+        result.extend([option, value])
+
+    return result, ""
 
 _CONFIG_CACHE_LOCK = threading.Lock()
 _CONFIG_CACHE: tuple[tuple[tuple[str, float], ...], tuple[str, str]] | None = None
@@ -736,6 +841,11 @@ class YtDlpHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(400, {"error": f"Invalid download mode: {mode}"})
                 return
 
+            extra_args, extra_err = validate_extra_args(data.get("extra_args"))
+            if extra_args is None:
+                self._send_json(400, {"error": f"Extra arguments rejected: {extra_err}"})
+                return
+
             ytdlp_bin = find_ytdlp()
             if not ytdlp_bin:
                 self._send_json(
@@ -755,8 +865,9 @@ class YtDlpHandler(http.server.BaseHTTPRequestHandler):
                 os.makedirs(work_dir, exist_ok=True)
 
             job_id = f"dl-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}"
-            cmd = [ytdlp_bin, "--newline", *MODE_FLAGS[mode], "--", valid_url]
-            print(f"[yt-dlp-server] Starting ({job_id}, mode={mode}): {valid_url}")
+            cmd = [ytdlp_bin, "--newline", *MODE_FLAGS[mode], *extra_args, "--", valid_url]
+            extra_note = f", extra={shlex.join(extra_args)}" if extra_args else ""
+            print(f"[yt-dlp-server] Starting ({job_id}, mode={mode}{extra_note}): {valid_url}")
 
             popen_kwargs: dict[str, Any] = {
                 "cwd": work_dir,
@@ -864,6 +975,15 @@ class YtDlpHandler(http.server.BaseHTTPRequestHandler):
                     cleared_count = len(to_del)
 
             self._send_json(200, {"status": "cleared", "cleared_count": cleared_count})
+
+        elif self.path == "/validate-args":
+            # Lets the popup check the extra-args preference as the user types,
+            # against the same allowlist /download enforces.
+            extra_args, extra_err = validate_extra_args(data.get("extra_args"))
+            if extra_args is None:
+                self._send_json(200, {"ok": False, "error": extra_err})
+            else:
+                self._send_json(200, {"ok": True, "args": extra_args})
 
         elif self.path == "/open-folder":
             _, dest_fs_path = resolve_destination_paths()

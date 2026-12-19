@@ -30,6 +30,7 @@ async function getPrefs() {
         overlayDismissSeconds: 4,
         popupRetentionSeconds: 15,
         showContextSubmenu: false,
+        ytdlpExtraArgs: '',
       });
       return {
         notifyBrowser: prefs.notifyBrowser !== false,
@@ -40,6 +41,7 @@ async function getPrefs() {
         popupRetentionSeconds:
           typeof prefs.popupRetentionSeconds === 'number' ? prefs.popupRetentionSeconds : 15,
         showContextSubmenu: prefs.showContextSubmenu === true,
+        ytdlpExtraArgs: typeof prefs.ytdlpExtraArgs === 'string' ? prefs.ytdlpExtraArgs : '',
       };
     }
   } catch (err) {
@@ -52,6 +54,7 @@ async function getPrefs() {
     overlayDismissSeconds: 4,
     popupRetentionSeconds: 15,
     showContextSubmenu: false,
+    ytdlpExtraArgs: '',
   };
 }
 
@@ -399,6 +402,13 @@ async function startDownload({ url, title = '', mode = 'default', tabId = null }
   const videoTitle = (typeof title === 'string' && title.trim()) || validUrl;
   const prefs = await getPrefs();
 
+  const extra = splitYtdlpArgs(prefs.ytdlpExtraArgs);
+  if (!extra.ok) {
+    notifyUser('yt-dlp Error', extra.error);
+    setToolbarBadge('ERR', '#ef4444', 4000);
+    return { ok: false, error: extra.error };
+  }
+
   if (prefs.notifyBrowser) {
     notifyUser('Starting Download', videoTitle);
   }
@@ -413,6 +423,7 @@ async function startDownload({ url, title = '', mode = 'default', tabId = null }
         title: videoTitle,
         mode,
         notify: prefs.notifySystem,
+        ...(extra.args.length ? { extra_args: extra.args } : {}),
       }),
       signal: AbortSignal.timeout(8000),
     });

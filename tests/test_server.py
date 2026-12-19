@@ -47,6 +47,61 @@ def test_host_and_origin_validation():
     assert not server.is_allowed_origin("moz-extension://1234/path")
 
 
+def test_validate_extra_args_allowlist():
+    ok = server.validate_extra_args
+    assert ok(None) == ([], "")
+    assert ok([]) == ([], "")
+    assert ok(["--cookies-from-browser", "firefox"]) == (["--cookies-from-browser", "firefox"], "")
+    assert ok(["--cookies-from-browser=firefox:default-release"])[0] == [
+        "--cookies-from-browser",
+        "firefox:default-release",
+    ]
+    assert ok(["-f", "bv*[height<=1080]+ba/b", "--embed-subs", "--sub-langs", "en.*,-live_chat"])[0] == [
+        "-f",
+        "bv*[height<=1080]+ba/b",
+        "--embed-subs",
+        "--sub-langs",
+        "en.*,-live_chat",
+    ]
+    assert ok(["-N", "4", "--limit-rate", "2.5M", "-R", "infinite"])[0] == [
+        "-N", "4", "--limit-rate", "2.5M", "-R", "infinite",
+    ]
+
+    # Dangerous or unknown options are rejected, including abbreviations and bundling
+    for bad in (
+        ["--exec", "touch /tmp/pwned"],
+        ["--exec-before-download", "x"],
+        ["-o", "~/.bashrc"],
+        ["--output", "/etc/x"],
+        ["-P", "/"],
+        ["--paths", "/"],
+        ["--config-locations", "/tmp/evil.conf"],
+        ["--downloader", "/bin/sh"],
+        ["--cookies", "/tmp/c.txt"],
+        ["-a", "/etc/passwd"],
+        ["--exe", "x"],
+        ["-xk"],
+        ["-fbest"],
+        ["-f=best"],
+        ["https://other.example/video"],
+    ):
+        args, err = ok(bad)
+        assert args is None, bad
+        assert err
+
+    # Values are checked and can't smuggle in another option
+    assert ok(["-f", "--exec=touch /tmp/x"])[0] is None
+    assert ok(["--cookies-from-browser", "netscape"])[0] is None
+    assert ok(["--limit-rate", "fast"])[0] is None
+    assert ok(["--embed-subs=yes"])[0] is None
+    assert ok(["-f"])[0] is None
+    assert ok(["-f", "best\nX"])[0] is None  # control characters are rejected
+    assert ok(["-f", "best\x00"])[0] is None
+    assert ok("--embed-subs")[0] is None
+    assert ok([1, 2])[0] is None
+    assert ok(["--no-mtime"] * (server.MAX_EXTRA_ARGS + 1))[0] is None
+
+
 def test_config_destination_parsing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     cfg_dir = tmp_path / ".config" / "yt-dlp"
     cfg_dir.mkdir(parents=True)
@@ -225,6 +280,72 @@ def test_http_server_security_and_download_flow(tmp_path: Path, monkeypatch: pyt
         assert payload["job_id"].startswith("dl-")
         assert launched_cmds == [["/usr/bin/yt-dlp", "--newline", "--no-playlist", "--", "https://example.com/video"]]
         conn.close()
+
+        # 5. Allowed extra args are placed after mode flags and before '--'
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        body = json.dumps(
+            {
+                "url": "https://example.com/video2",
+                "mode": "audio",
+                "notify": False,
+                "extra_args": ["--cookies-from-browser", "firefox", "--embed-metadata"],
+            }
+        )
+        conn.request(
+            "POST",
+            "/download",
+            body=body,
+            headers={"Content-Type": "application/json", "Origin": "moz-extension://abc"},
+        )
+        assert conn.getresponse().status == 200
+        assert launched_cmds[-1] == [
+            "/usr/bin/yt-dlp",
+            "--newline",
+            "-x",
+            "--cookies-from-browser",
+            "firefox",
+            "--embed-metadata",
+            "--",
+            "https://example.com/video2",
+        ]
+        conn.close()
+
+        # 6. Disallowed extra args are rejected without launching yt-dlp
+        launched_before = len(launched_cmds)
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        body = json.dumps({"url": "https://example.com/video3", "extra_args": ["--exec", "touch /tmp/pwned"]})
+        conn.request(
+            "POST",
+            "/download",
+            body=body,
+            headers={"Content-Type": "application/json", "Origin": "moz-extension://abc"},
+        )
+        resp = conn.getresponse()
+        assert resp.status == 400
+        assert "--exec" in json.loads(resp.read().decode("utf-8"))["error"]
+        assert len(launched_cmds) == launched_before
+        conn.close()
+
+        # 7. /validate-args answers with the same allowlist and never launches yt-dlp
+        for extra, expected_ok in (
+            (["--cookies-from-browser", "firefox"], True),
+            (["--exec", "touch /tmp/pwned"], False),
+        ):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+            conn.request(
+                "POST",
+                "/validate-args",
+                body=json.dumps({"extra_args": extra}),
+                headers={"Content-Type": "application/json", "Origin": "moz-extension://abc"},
+            )
+            resp = conn.getresponse()
+            assert resp.status == 200
+            result = json.loads(resp.read().decode("utf-8"))
+            assert result["ok"] is expected_ok
+            if not expected_ok:
+                assert "--exec" in result["error"]
+            conn.close()
+        assert len(launched_cmds) == launched_before
     finally:
         httpd.shutdown()
         httpd.server_close()
