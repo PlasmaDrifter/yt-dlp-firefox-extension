@@ -24,6 +24,18 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnDownloadTab = document.getElementById('btn-download-tab');
   const urlErrorEl = document.getElementById('url-error');
 
+  // Focus the URL field as soon as the popup opens so a URL can be pasted and
+  // submitted with Enter. Firefox can ignore focus() before the popup panel is
+  // shown, so retry once on the next tick unless the user has moved focus.
+  if (inputUrl) {
+    inputUrl.focus();
+    setTimeout(() => {
+      if (document.activeElement === document.body || !document.activeElement) {
+        inputUrl.focus();
+      }
+    }, 50);
+  }
+
   const toggleOverlay = document.getElementById('toggle-overlay');
   const selectOverlayTimer = document.getElementById('select-overlay-timer');
   const selectPopupTimer = document.getElementById('select-popup-timer');
