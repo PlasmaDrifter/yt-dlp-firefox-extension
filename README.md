@@ -23,7 +23,7 @@ A lightweight Firefox / Gecko WebExtension and local bridge server that enables 
 * **Real-Time Floating Progress HUD**: Optional in-page glassmorphic HUD card pinned to the bottom right of the tab showing live download percentage, speed, ETA, remuxing status, and error details.
 * **Active Downloads Monitor**: Popup displays all currently running and recent jobs with smooth progress bars, cancel, retry, per-item dismiss, and one-click **Open Folder** access.
 * **Hardened Local Bridge**: Binds strictly to `127.0.0.1:16800` with host/origin validation, JSON content-type enforcement, safe subprocess argument handling, and full process-group cancellation.
-* **Customizable Preferences**: Toggle the in-page overlay, context menu submenu, auto-dismiss timers, browser popups, and desktop system notifications directly from the toolbar popup.
+* **Customizable Preferences**: Toggle the in-page overlay, context menu submenu, auto-dismiss timers, browser popups, and desktop system notifications directly from the toolbar popup, and add extra yt-dlp arguments (such as `--cookies-from-browser firefox`) to every download.
 * **Zero Browser Overhead**: Downloads run asynchronously in the background via `yt-dlp` without slowing down or locking up your browser.
 * **Full yt-dlp Power**: Automatically inherits your custom yt-dlp configuration file (cookies, download folders, audio extraction, video quality formats, metadata, and subtitles).
 * **Live Destination Display**: Extension popup automatically queries the bridge server to display your active download folder.
@@ -130,6 +130,29 @@ The extension triggers your system's `yt-dlp` binary, which automatically reads 
 # (Optional) Cookies file for private or age-restricted videos
 --cookies ~/.config/yt-dlp/cookies.txt
 ```
+
+### Extra arguments from the popup
+
+To add arguments without editing the config file, type them into **Preferences → Extra yt-dlp Arguments** in the toolbar popup, for example:
+
+```text
+--cookies-from-browser firefox -f "bv*[height<=1080]+ba/b" --embed-subs
+```
+
+They are added to every download, whether it starts from the popup, the right-click menu, or **Retry**. Quote values that contain spaces.
+
+Any browser extension or local program can send requests to the bridge, so it accepts only the options below. Anything else, including `--exec`, `-o`/`--paths`, `--config-locations` and `--downloader`, is rejected with an error, and nothing is downloaded. Use the config file for those.
+
+| Purpose | Allowed options |
+| --- | --- |
+| Sign-in | `--cookies-from-browser BROWSER[+KEYRING][:PROFILE]` |
+| Format | `-f`/`--format`, `-S`/`--format-sort`, `--merge-output-format`, `--remux-video`, `--recode-video`, `--prefer-free-formats` |
+| Audio | `--audio-format`, `--audio-quality`, `-k`/`--keep-video` |
+| Subtitles & metadata | `--write-subs`, `--write-auto-subs`, `--sub-langs`, `--sub-format`, `--embed-subs`, `--embed-thumbnail`, `--embed-metadata`, `--embed-chapters` |
+| SponsorBlock | `--sponsorblock-remove`, `--sponsorblock-mark` |
+| Network & files | `-r`/`--limit-rate`, `-N`/`--concurrent-fragments`, `-R`/`--retries`, `--live-from-start`, `--no-mtime`, `--restrict-filenames` |
+
+Write options exactly as shown, with the value as the next word or after `=` (`--format=best`). Short forms can't be combined (`-xk`) or have the value attached (`-fbest`).
 
 ---
 

@@ -30,6 +30,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const toggleContextSubmenu = document.getElementById('toggle-context-submenu');
   const toggleBrowserNotify = document.getElementById('toggle-browser-notify');
   const toggleSystemNotify = document.getElementById('toggle-system-notify');
+  const inputExtraArgs = document.getElementById('input-extra-args');
+  const extraArgsErrorEl = document.getElementById('extra-args-error');
 
   const downloadsCard = document.getElementById('downloads-card');
   const downloadsList = document.getElementById('downloads-list');
@@ -85,6 +87,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  // Only quoting is checked here; the bridge decides which options are allowed
+  // and reports rejected ones when a download starts.
+  function showExtraArgsError(rawArgs) {
+    if (!inputExtraArgs || !extraArgsErrorEl) return;
+    const parsed = splitYtdlpArgs(rawArgs);
+    if (parsed.ok) {
+      extraArgsErrorEl.textContent = '';
+      extraArgsErrorEl.hidden = true;
+      inputExtraArgs.removeAttribute('aria-invalid');
+    } else {
+      extraArgsErrorEl.textContent = parsed.error;
+      extraArgsErrorEl.hidden = false;
+      inputExtraArgs.setAttribute('aria-invalid', 'true');
+    }
+  }
+
   // Load preferences
   if (browserApi && browserApi.storage && browserApi.storage.local) {
     try {
@@ -95,7 +113,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         showContextSubmenu: false,
         notifyBrowser: true,
         notifySystem: false,
+        ytdlpExtraArgs: '',
       });
+      if (inputExtraArgs) {
+        inputExtraArgs.value = typeof items.ytdlpExtraArgs === 'string' ? items.ytdlpExtraArgs : '';
+        showExtraArgsError(inputExtraArgs.value);
+      }
       if (toggleOverlay) {
         toggleOverlay.checked = items.enableOverlay !== false;
         syncSwitchAria(toggleOverlay);
@@ -160,6 +183,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       toggleSystemNotify.addEventListener('change', () => {
         syncSwitchAria(toggleSystemNotify);
         browserApi.storage.local.set({ notifySystem: toggleSystemNotify.checked });
+      });
+    }
+    if (inputExtraArgs) {
+      // Save on every keystroke: the popup can close without firing blur/change.
+      inputExtraArgs.addEventListener('input', () => {
+        showExtraArgsError(inputExtraArgs.value);
+        browserApi.storage.local.set({ ytdlpExtraArgs: inputExtraArgs.value });
       });
     }
   }

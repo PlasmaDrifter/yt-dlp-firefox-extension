@@ -20,6 +20,103 @@ const MODE_FLAGS = {
     playlist: ['--yes-playlist'],
 };
 
+// User-supplied extra yt-dlp arguments are matched against this allowlist
+// (kept in sync with EXTRA_ARG_OPTIONS in server.py). Any extension or local
+// process can reach the bridge, so options that run commands or write to
+// arbitrary paths (--exec, -o, --paths, --config-locations, --downloader, ...)
+// are deliberately absent. null = flag without a value; otherwise a regex the
+// single value must fully match.
+const ANY_VALUE_RE = /^[^\x00-\x1f\x7f-][^\x00-\x1f\x7f]{0,255}$/;
+const MEDIA_FORMAT_RE = /^[A-Za-z0-9][A-Za-z0-9>/_-]{0,63}$/;
+const SPONSORBLOCK_RE = /^[a-z_,-]{1,128}$/;
+const RATE_RE = /^\d{1,9}(?:\.\d{1,3})?[KMGkmg]?$/;
+const FRAGMENTS_RE = /^\d{1,2}$/;
+const RETRIES_RE = /^(?:\d{1,4}|infinite)$/;
+const EXTRA_ARG_OPTIONS = new Map([
+    ['--cookies-from-browser',
+        /^(?:brave|chrome|chromium|edge|firefox|opera|safari|vivaldi|whale)(?:\+[A-Za-z0-9_]{1,32})?(?::[^\x00-\x1f\x7f]{0,200})?$/i],
+    ['-f', ANY_VALUE_RE],
+    ['--format', ANY_VALUE_RE],
+    ['-S', ANY_VALUE_RE],
+    ['--format-sort', ANY_VALUE_RE],
+    ['--merge-output-format', MEDIA_FORMAT_RE],
+    ['--remux-video', MEDIA_FORMAT_RE],
+    ['--recode-video', MEDIA_FORMAT_RE],
+    ['--prefer-free-formats', null],
+    ['--audio-format', MEDIA_FORMAT_RE],
+    ['--audio-quality', /^(?:\d{1,2}|\d{1,4}[Kk])$/],
+    ['-k', null],
+    ['--keep-video', null],
+    ['--write-subs', null],
+    ['--write-auto-subs', null],
+    ['--sub-langs', /^[A-Za-z0-9_,.*+?^$|()-]{1,128}$/],
+    ['--sub-format', /^[A-Za-z0-9/]{1,64}$/],
+    ['--embed-subs', null],
+    ['--embed-thumbnail', null],
+    ['--embed-metadata', null],
+    ['--embed-chapters', null],
+    ['--sponsorblock-remove', SPONSORBLOCK_RE],
+    ['--sponsorblock-mark', SPONSORBLOCK_RE],
+    ['-r', RATE_RE],
+    ['--limit-rate', RATE_RE],
+    ['-N', FRAGMENTS_RE],
+    ['--concurrent-fragments', FRAGMENTS_RE],
+    ['-R', RETRIES_RE],
+    ['--retries', RETRIES_RE],
+    ['--live-from-start', null],
+    ['--no-mtime', null],
+    ['--restrict-filenames', null],
+]);
+const MAX_EXTRA_ARGS = 40;
+
+function validateExtraArgs(raw) {
+    if (raw === undefined || raw === null) return { args: [] };
+    if (!Array.isArray(raw) || !raw.every((tok) => typeof tok === 'string')) {
+        return { error: 'extra_args must be a list of strings' };
+    }
+    if (raw.length > MAX_EXTRA_ARGS) {
+        return { error: `Too many extra arguments (max ${MAX_EXTRA_ARGS})` };
+    }
+    const args = [];
+    let i = 0;
+    while (i < raw.length) {
+        const token = raw[i++];
+        if (!token) continue;
+        let option = token;
+        let inlineValue = null;
+        if (token.startsWith('--') && token.includes('=')) {
+            const eq = token.indexOf('=');
+            option = token.slice(0, eq);
+            inlineValue = token.slice(eq + 1);
+        }
+        if (!EXTRA_ARG_OPTIONS.has(option)) {
+            if (!option.startsWith('-')) {
+                return { error: `Unexpected value '${token.slice(0, 60)}' (only options are allowed)` };
+            }
+            return { error: `yt-dlp option not allowed: ${option.slice(0, 60)}` };
+        }
+        const valueRe = EXTRA_ARG_OPTIONS.get(option);
+        if (valueRe === null) {
+            if (inlineValue !== null) return { error: `${option} does not take a value` };
+            args.push(option);
+            continue;
+        }
+        let value;
+        if (inlineValue !== null) {
+            value = inlineValue;
+        } else if (i < raw.length) {
+            value = raw[i++];
+        } else {
+            return { error: `${option} requires a value` };
+        }
+        if (!valueRe.test(value)) {
+            return { error: `Invalid value for ${option}: '${value.slice(0, 60)}'` };
+        }
+        args.push(option, value);
+    }
+    return { args };
+}
+
 const activeJobs = new Map();
 
 function isAllowedHost(hostHeader) {
@@ -152,12 +249,16 @@ app.get('/downloads', (req, res) => {
 });
 
 app.post('/download', (req, res) => {
-    const { url, title, mode = 'default' } = req.body || {};
+    const { url, title, mode = 'default', extra_args: rawExtraArgs } = req.body || {};
     if (!url || typeof url !== 'string' || /[\r\n\0]/.test(url)) {
         return res.status(400).json({ error: 'Invalid or missing URL.' });
     }
     if (!Object.hasOwn(MODE_FLAGS, mode)) {
         return res.status(400).json({ error: `Invalid download mode: ${mode}` });
+    }
+    const extra = validateExtraArgs(rawExtraArgs);
+    if (extra.error) {
+        return res.status(400).json({ error: `Extra arguments rejected: ${extra.error}` });
     }
 
     let targetUrl;
@@ -172,7 +273,7 @@ app.post('/download', (req, res) => {
     }
 
     const jobId = `dl-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
-    const args = ['--newline', ...MODE_FLAGS[mode], '--', targetUrl];
+    const args = ['--newline', ...MODE_FLAGS[mode], ...extra.args, '--', targetUrl];
     const proc = spawn('yt-dlp', args, { stdio: ['ignore', 'pipe', 'pipe'] });
 
     const job = {

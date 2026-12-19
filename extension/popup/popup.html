@@ -170,6 +170,22 @@
           <span class="slider"></span>
         </label>
       </div>
+      <div class="setting-row setting-row-stacked">
+        <label class="setting-info" for="input-extra-args">
+          <span class="setting-label">Extra yt-dlp Arguments</span>
+          <span class="setting-desc">Added to every download. Only common safe options are accepted.</span>
+        </label>
+        <input
+          type="text"
+          id="input-extra-args"
+          class="url-input args-input"
+          placeholder="--cookies-from-browser firefox"
+          aria-describedby="extra-args-error"
+          autocomplete="off"
+          spellcheck="false"
+        >
+        <div id="extra-args-error" class="form-error" role="alert" hidden></div>
+      </div>
     </section>
 
     <!-- OS-Specific Troubleshooting Section (native disclosure) -->
@@ -246,6 +262,7 @@
       </a>
     </footer>
   </div>
+  <script src="../shared/ytdlp-args.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
