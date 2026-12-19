@@ -976,6 +976,15 @@ class YtDlpHandler(http.server.BaseHTTPRequestHandler):
 
             self._send_json(200, {"status": "cleared", "cleared_count": cleared_count})
 
+        elif self.path == "/validate-args":
+            # Lets the popup check the extra-args preference as the user types,
+            # against the same allowlist /download enforces.
+            extra_args, extra_err = validate_extra_args(data.get("extra_args"))
+            if extra_args is None:
+                self._send_json(200, {"ok": False, "error": extra_err})
+            else:
+                self._send_json(200, {"ok": True, "args": extra_args})
+
         elif self.path == "/open-folder":
             _, dest_fs_path = resolve_destination_paths()
             ok, detail = open_folder_in_os(dest_fs_path)

@@ -141,7 +141,7 @@ To add arguments without editing the config file, type them into **Preferences â
 
 They are added to every download, whether it starts from the popup, the right-click menu, or **Retry**. Quote values that contain spaces.
 
-Any browser extension or local program can send requests to the bridge, so it accepts only the options below. Anything else, including `--exec`, `-o`/`--paths`, `--config-locations` and `--downloader`, is rejected with an error, and nothing is downloaded. Use the config file for those.
+Any browser extension or local program can send requests to the bridge, so it accepts only the options below. Anything else, including `--exec`, `-o`/`--paths`, `--config-locations` and `--downloader`, is rejected, and nothing is downloaded. The popup asks the bridge as you type and shows a rejected option or an unclosed quote under the field straight away. Use the config file for anything not on the list.
 
 | Purpose | Allowed options |
 | --- | --- |

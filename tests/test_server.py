@@ -325,6 +325,27 @@ def test_http_server_security_and_download_flow(tmp_path: Path, monkeypatch: pyt
         assert "--exec" in json.loads(resp.read().decode("utf-8"))["error"]
         assert len(launched_cmds) == launched_before
         conn.close()
+
+        # 7. /validate-args answers with the same allowlist and never launches yt-dlp
+        for extra, expected_ok in (
+            (["--cookies-from-browser", "firefox"], True),
+            (["--exec", "touch /tmp/pwned"], False),
+        ):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+            conn.request(
+                "POST",
+                "/validate-args",
+                body=json.dumps({"extra_args": extra}),
+                headers={"Content-Type": "application/json", "Origin": "moz-extension://abc"},
+            )
+            resp = conn.getresponse()
+            assert resp.status == 200
+            result = json.loads(resp.read().decode("utf-8"))
+            assert result["ok"] is expected_ok
+            if not expected_ok:
+                assert "--exec" in result["error"]
+            conn.close()
+        assert len(launched_cmds) == launched_before
     finally:
         httpd.shutdown()
         httpd.server_close()

@@ -359,6 +359,17 @@ app.post('/cancel', (req, res) => {
     res.json({ status: 'cancelled', job_id: jobId });
 });
 
+// Lets the popup check the extra-args preference as the user types,
+// against the same allowlist /download enforces.
+app.post('/validate-args', (req, res) => {
+    const { extra_args: rawExtraArgs } = req.body || {};
+    const extra = validateExtraArgs(rawExtraArgs);
+    if (extra.error) {
+        return res.json({ ok: false, error: extra.error });
+    }
+    res.json({ ok: true, args: extra.args });
+});
+
 app.post('/clear', (req, res) => {
     const { job_id: targetId } = req.body || {};
     const terminal = new Set(['completed', 'cancelled', 'error']);

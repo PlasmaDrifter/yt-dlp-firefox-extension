@@ -591,6 +591,10 @@ details[open] > summary .chevron-icon {
   border-color: var(--accent-red);
 }
 
+.form-error.form-note {
+  color: var(--text-muted);
+}
+
 .setting-info {
   display: flex;
   flex-direction: column;

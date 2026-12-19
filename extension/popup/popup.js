@@ -87,20 +87,64 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  // Only quoting is checked here; the bridge decides which options are allowed
-  // and reports rejected ones when a download starts.
-  function showExtraArgsError(rawArgs) {
+  // kind: 'error' (red, marks the field invalid), 'note' (muted), or '' to clear.
+  function setExtraArgsMessage(kind, msg) {
     if (!inputExtraArgs || !extraArgsErrorEl) return;
+    extraArgsErrorEl.textContent = msg || '';
+    extraArgsErrorEl.hidden = !kind;
+    extraArgsErrorEl.classList.toggle('form-note', kind === 'note');
+    if (kind === 'error') inputExtraArgs.setAttribute('aria-invalid', 'true');
+    else inputExtraArgs.removeAttribute('aria-invalid');
+  }
+
+  // Quoting is checked locally on every keystroke. Which options are allowed
+  // is decided by the bridge, so it is asked shortly after typing stops; the
+  // answer comes from the same allowlist that /download enforces.
+  const EXTRA_ARGS_CHECK_DELAY_MS = 200;
+  let extraArgsCheckTimer = null;
+  let extraArgsCheckSeq = 0;
+
+  function checkExtraArgs(rawArgs) {
+    if (!inputExtraArgs) return;
+    clearTimeout(extraArgsCheckTimer);
+    const seq = ++extraArgsCheckSeq;
+
     const parsed = splitYtdlpArgs(rawArgs);
-    if (parsed.ok) {
-      extraArgsErrorEl.textContent = '';
-      extraArgsErrorEl.hidden = true;
-      inputExtraArgs.removeAttribute('aria-invalid');
-    } else {
-      extraArgsErrorEl.textContent = parsed.error;
-      extraArgsErrorEl.hidden = false;
-      inputExtraArgs.setAttribute('aria-invalid', 'true');
+    if (!parsed.ok) {
+      setExtraArgsMessage('error', parsed.error);
+      return;
     }
+    if (parsed.args.length === 0) {
+      setExtraArgsMessage('', '');
+      return;
+    }
+
+    extraArgsCheckTimer = setTimeout(async () => {
+      let result;
+      try {
+        const res = await fetch(`${BRIDGE_BASE}/validate-args`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ extra_args: parsed.args }),
+          signal: AbortSignal.timeout(2000),
+        });
+        if (res.status === 404) {
+          result = {
+            kind: 'error',
+            msg: 'Your bridge is too old to use extra arguments. Reinstall it to update.',
+          };
+        } else {
+          const data = await res.json().catch(() => ({}));
+          if (data && data.ok === true) result = { kind: '', msg: '' };
+          else if (data && data.error) result = { kind: 'error', msg: data.error };
+          else result = { kind: 'note', msg: `Couldn't check arguments (bridge returned HTTP ${res.status}).` };
+        }
+      } catch {
+        result = { kind: 'note', msg: "Couldn't check arguments: bridge is not running." };
+      }
+      // Ignore answers to older input if the user has typed since.
+      if (seq === extraArgsCheckSeq) setExtraArgsMessage(result.kind, result.msg);
+    }, EXTRA_ARGS_CHECK_DELAY_MS);
   }
 
   // Load preferences
@@ -117,7 +161,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
       if (inputExtraArgs) {
         inputExtraArgs.value = typeof items.ytdlpExtraArgs === 'string' ? items.ytdlpExtraArgs : '';
-        showExtraArgsError(inputExtraArgs.value);
+        checkExtraArgs(inputExtraArgs.value);
       }
       if (toggleOverlay) {
         toggleOverlay.checked = items.enableOverlay !== false;
@@ -188,7 +232,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (inputExtraArgs) {
       // Save on every keystroke: the popup can close without firing blur/change.
       inputExtraArgs.addEventListener('input', () => {
-        showExtraArgsError(inputExtraArgs.value);
+        checkExtraArgs(inputExtraArgs.value);
         browserApi.storage.local.set({ ytdlpExtraArgs: inputExtraArgs.value });
       });
     }
