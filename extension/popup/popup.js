@@ -24,6 +24,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnDownloadTab = document.getElementById('btn-download-tab');
   const urlErrorEl = document.getElementById('url-error');
 
+  const settingsCard = document.getElementById('settings-card');
   const toggleOverlay = document.getElementById('toggle-overlay');
   const selectOverlayTimer = document.getElementById('select-overlay-timer');
   const selectPopupTimer = document.getElementById('select-popup-timer');
@@ -95,7 +96,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         showContextSubmenu: false,
         notifyBrowser: true,
         notifySystem: false,
+        preferencesOpen: true,
       });
+      if (settingsCard) {
+        settingsCard.open = items.preferencesOpen !== false;
+      }
       if (toggleOverlay) {
         toggleOverlay.checked = items.enableOverlay !== false;
         syncSwitchAria(toggleOverlay);
@@ -126,6 +131,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       console.warn('Could not load preferences:', err);
     }
 
+    if (settingsCard) {
+      // Remember whether Preferences was left open or collapsed.
+      settingsCard.addEventListener('toggle', () => {
+        browserApi.storage.local.set({ preferencesOpen: settingsCard.open });
+      });
+    }
     if (toggleOverlay) {
       toggleOverlay.addEventListener('change', () => {
         syncSwitchAria(toggleOverlay);

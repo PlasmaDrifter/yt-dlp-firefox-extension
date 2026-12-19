@@ -101,76 +101,83 @@
       <div id="downloads-list" class="downloads-list"></div>
     </section>
 
-    <!-- Download & Notification Preferences Card -->
-    <section class="settings-card">
-      <div class="settings-title">Preferences</div>
-      <div class="setting-row">
-        <label class="setting-info" for="toggle-overlay">
-          <span class="setting-label">Page Progress Overlay</span>
-          <span class="setting-desc">In-page floating HUD on active tab</span>
-        </label>
-        <label class="switch" title="Toggle floating download HUD on active tab">
-          <input type="checkbox" role="switch" aria-checked="true" id="toggle-overlay" checked>
-          <span class="slider"></span>
-        </label>
+    <!-- Download & Notification Preferences Card (native accessible disclosure) -->
+    <details class="settings-card" id="settings-card" open>
+      <summary class="section-title-row" title="Click to view/hide preferences">
+        <span class="section-title">Preferences</span>
+        <svg class="chevron-icon" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </summary>
+      <div class="settings-body">
+        <div class="setting-row">
+          <label class="setting-info" for="toggle-overlay">
+            <span class="setting-label">Page Progress Overlay</span>
+            <span class="setting-desc">In-page floating HUD on active tab</span>
+          </label>
+          <label class="switch" title="Toggle floating download HUD on active tab">
+            <input type="checkbox" role="switch" aria-checked="true" id="toggle-overlay" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="setting-row" id="row-overlay-timer">
+          <label class="setting-info" for="select-overlay-timer">
+            <span class="setting-label">Close Page Overlay</span>
+            <span class="setting-desc">Dismiss in-page HUD after finish</span>
+          </label>
+          <select id="select-overlay-timer" class="setting-select" title="Auto-dismiss duration for page overlay">
+            <option value="2">2 seconds</option>
+            <option value="4" selected>4 seconds</option>
+            <option value="6">6 seconds</option>
+            <option value="10">10 seconds</option>
+            <option value="0">Never (Manual close)</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label class="setting-info" for="select-popup-timer">
+            <span class="setting-label">Clear on This Popup</span>
+            <span class="setting-desc">Clear finished items listed here</span>
+          </label>
+          <select id="select-popup-timer" class="setting-select" title="Time finished items stay on this popup">
+            <option value="5">5 seconds</option>
+            <option value="15" selected>15 seconds</option>
+            <option value="30">30 seconds</option>
+            <option value="60">60 seconds</option>
+            <option value="0">Never (Use Clear All)</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label class="setting-info" for="toggle-context-submenu">
+            <span class="setting-label">Context Menu Submenu</span>
+            <span class="setting-desc">Show format &amp; playlist options on right-click</span>
+          </label>
+          <label class="switch" title="Toggle format options submenu in right-click menu">
+            <input type="checkbox" role="switch" aria-checked="false" id="toggle-context-submenu">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="setting-row">
+          <label class="setting-info" for="toggle-browser-notify">
+            <span class="setting-label">Browser Notification</span>
+            <span class="setting-desc">Firefox popup alert on download</span>
+          </label>
+          <label class="switch" title="Toggle Firefox browser notifications">
+            <input type="checkbox" role="switch" aria-checked="true" id="toggle-browser-notify" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="setting-row">
+          <label class="setting-info" for="toggle-system-notify">
+            <span class="setting-label">System Notification</span>
+            <span class="setting-desc">OS desktop alert (notify-send / Toast)</span>
+          </label>
+          <label class="switch" title="Toggle OS desktop system notifications">
+            <input type="checkbox" role="switch" aria-checked="false" id="toggle-system-notify">
+            <span class="slider"></span>
+          </label>
+        </div>
       </div>
-      <div class="setting-row" id="row-overlay-timer">
-        <label class="setting-info" for="select-overlay-timer">
-          <span class="setting-label">Close Page Overlay</span>
-          <span class="setting-desc">Dismiss in-page HUD after finish</span>
-        </label>
-        <select id="select-overlay-timer" class="setting-select" title="Auto-dismiss duration for page overlay">
-          <option value="2">2 seconds</option>
-          <option value="4" selected>4 seconds</option>
-          <option value="6">6 seconds</option>
-          <option value="10">10 seconds</option>
-          <option value="0">Never (Manual close)</option>
-        </select>
-      </div>
-      <div class="setting-row">
-        <label class="setting-info" for="select-popup-timer">
-          <span class="setting-label">Clear on This Popup</span>
-          <span class="setting-desc">Clear finished items listed here</span>
-        </label>
-        <select id="select-popup-timer" class="setting-select" title="Time finished items stay on this popup">
-          <option value="5">5 seconds</option>
-          <option value="15" selected>15 seconds</option>
-          <option value="30">30 seconds</option>
-          <option value="60">60 seconds</option>
-          <option value="0">Never (Use Clear All)</option>
-        </select>
-      </div>
-      <div class="setting-row">
-        <label class="setting-info" for="toggle-context-submenu">
-          <span class="setting-label">Context Menu Submenu</span>
-          <span class="setting-desc">Show format &amp; playlist options on right-click</span>
-        </label>
-        <label class="switch" title="Toggle format options submenu in right-click menu">
-          <input type="checkbox" role="switch" aria-checked="false" id="toggle-context-submenu">
-          <span class="slider"></span>
-        </label>
-      </div>
-      <div class="setting-row">
-        <label class="setting-info" for="toggle-browser-notify">
-          <span class="setting-label">Browser Notification</span>
-          <span class="setting-desc">Firefox popup alert on download</span>
-        </label>
-        <label class="switch" title="Toggle Firefox browser notifications">
-          <input type="checkbox" role="switch" aria-checked="true" id="toggle-browser-notify" checked>
-          <span class="slider"></span>
-        </label>
-      </div>
-      <div class="setting-row">
-        <label class="setting-info" for="toggle-system-notify">
-          <span class="setting-label">System Notification</span>
-          <span class="setting-desc">OS desktop alert (notify-send / Toast)</span>
-        </label>
-        <label class="switch" title="Toggle OS desktop system notifications">
-          <input type="checkbox" role="switch" aria-checked="false" id="toggle-system-notify">
-          <span class="slider"></span>
-        </label>
-      </div>
-    </section>
+    </details>
 
     <!-- OS-Specific Troubleshooting Section (native disclosure) -->
     <details class="tips-section" id="tips-section">
